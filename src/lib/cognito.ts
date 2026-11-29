@@ -39,6 +39,15 @@ const FRIENDLY: Record<string, string> = {
   InvalidParameterException: 'Check the email address and try again.',
 };
 
+/**
+ * A sign-up trigger's own message (like the age check's), without the
+ * "PreSignUp failed with error ... ." wrapper Cognito adds around it.
+ */
+function lambdaMessage(code: string, message: unknown): string | undefined {
+  if (code !== 'UserLambdaValidationException' || typeof message !== 'string') return undefined;
+  return message.replace(/^\w+ failed with error /, '').replace(/\.+$/, '.');
+}
+
 async function call<T>(action: string, body: object): Promise<T> {
   let response: Response;
   try {
@@ -59,7 +68,10 @@ async function call<T>(action: string, body: object): Promise<T> {
     const code = String(data.__type ?? 'UnknownError')
       .split('#')
       .pop()!;
-    throw new CognitoError(code, FRIENDLY[code] ?? data.message ?? 'Something went wrong.');
+    throw new CognitoError(
+      code,
+      FRIENDLY[code] ?? lambdaMessage(code, data.message) ?? 'Something went wrong.',
+    );
   }
   return data as T;
 }
@@ -99,12 +111,20 @@ function toTokens(result: AuthResult, refreshToken?: string): Tokens {
 
 const clientId = () => env.cognitoClientId;
 
-export async function signUp(email: string, password: string): Promise<{ confirmed: boolean }> {
+/** `birthdate` is YYYY-MM-DD; the pool's pre-sign-up trigger refuses anyone under 13. */
+export async function signUp(
+  email: string,
+  password: string,
+  birthdate: string,
+): Promise<{ confirmed: boolean }> {
   const result = await call<{ UserConfirmed: boolean }>('SignUp', {
     ClientId: clientId(),
     Username: email,
     Password: password,
-    UserAttributes: [{ Name: 'email', Value: email }],
+    UserAttributes: [
+      { Name: 'email', Value: email },
+      { Name: 'birthdate', Value: birthdate },
+    ],
   });
   return { confirmed: result.UserConfirmed };
 }

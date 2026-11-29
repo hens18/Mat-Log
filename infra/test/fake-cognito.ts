@@ -12,6 +12,8 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
+import { handler as foodSearch } from '../lambda/food-search/index';
+import { signUpAgeError } from '../lambda/pre-signup/index';
 import { idTokenClaims, signJwt, type Keys } from './jwt';
 
 const PORT = Number(process.env.FAKE_COGNITO_PORT ?? 53100);
@@ -28,7 +30,13 @@ const keys: Keys = {
   jwks: state.jwks,
 };
 
-type User = { sub: string; email: string; password: string; confirmed: boolean };
+type User = {
+  sub: string;
+  email: string;
+  password: string;
+  confirmed: boolean;
+  birthdate?: string;
+};
 const users = new Map<string, User>();
 const codes = new Map<string, string>();
 const refreshTokens = new Map<string, string>();
@@ -56,7 +64,10 @@ function issue(user: User, refreshToken?: string) {
   refreshTokens.set(refresh, user.email);
   return {
     AuthenticationResult: {
-      IdToken: signJwt(keys, idTokenClaims(user.sub, user.email, CLIENT_ID, ID_TOKEN_TTL)),
+      IdToken: signJwt(keys, {
+        ...idTokenClaims(user.sub, user.email, CLIENT_ID, ID_TOKEN_TTL),
+        ...(user.birthdate ? { birthdate: user.birthdate } : {}),
+      }),
       AccessToken: access,
       ...(refreshToken ? {} : { RefreshToken: refresh }),
       ExpiresIn: ID_TOKEN_TTL,
@@ -72,11 +83,23 @@ function checkPassword(password: string) {
 }
 
 const handlers: Record<string, (body: Record<string, any>) => object> = {
-  SignUp({ Username, Password }) {
+  SignUp({ Username, Password, UserAttributes = [] }) {
     if (users.has(Username))
       throw new CognitoFault('UsernameExistsException', 'User already exists');
     checkPassword(Password);
+    // Runs the real pre-sign-up trigger's rule, like the deployed pool.
+    const birthdate = (UserAttributes as { Name: string; Value: string }[]).find(
+      (a) => a.Name === 'birthdate',
+    )?.Value;
+    const ageError = signUpAgeError(birthdate);
+    if (ageError) {
+      throw new CognitoFault(
+        'UserLambdaValidationException',
+        `PreSignUp failed with error ${ageError}.`,
+      );
+    }
     users.set(Username, {
+      birthdate,
       sub: randomUUID(),
       email: Username,
       password: Password,
@@ -165,9 +188,36 @@ async function proxy(req: IncomingMessage, res: ServerResponse) {
   res.end(Buffer.from(await upstream.arrayBuffer()));
 }
 
+// FAKE_USDA=<file>: answer the food search Lambda's USDA calls from a saved
+// response, since USDA's shared DEMO_KEY is often out of searches.
+if (process.env.FAKE_USDA) {
+  const sample = readFileSync(process.env.FAKE_USDA, 'utf8');
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
+    String(input).startsWith('https://api.nal.usda.gov/')
+      ? new Response(sample, { headers: { 'content-type': 'application/json' } })
+      : realFetch(input, init)) as typeof fetch;
+}
+
+/** GET /food/search: runs the real Lambda, with a token check like API Gateway's. */
+async function food(req: IncomingMessage, res: ServerResponse) {
+  const url = new URL(req.url!, 'http://localhost');
+  if (req.method !== 'OPTIONS' && !/^Bearer .+\..+\..+$/.test(String(req.headers.authorization))) {
+    res.writeHead(401, { 'Content-Type': 'application/json', ...CORS });
+    return res.end(JSON.stringify({ message: 'Unauthorized' }));
+  }
+  const result = await foodSearch({
+    requestContext: { http: { method: req.method } },
+    queryStringParameters: Object.fromEntries(url.searchParams),
+  } as never);
+  res.writeHead(result.statusCode ?? 200, result.headers as Record<string, string>);
+  res.end(result.body ?? '');
+}
+
 createServer(async (req, res) => {
   try {
     if (req.url!.startsWith('/rest/v1/')) return await proxy(req, res);
+    if (req.url!.startsWith('/food/')) return await food(req, res);
     if (req.url!.startsWith('/__codes')) {
       res.writeHead(200, { 'Content-Type': 'application/json', ...CORS });
       return res.end(JSON.stringify(Object.fromEntries(codes)));

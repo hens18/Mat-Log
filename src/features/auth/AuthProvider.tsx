@@ -22,7 +22,8 @@ type AuthContextValue = {
   session: Session | null;
   isLoading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<SignUpResult>;
+  /** `birthdate` is YYYY-MM-DD, from the sign-up age screen. */
+  signUp: (email: string, password: string, birthdate: string) => Promise<SignUpResult>;
   /** Confirms the emailed code, then signs in with the password from sign-up. */
   confirmSignUp: (email: string, code: string) => Promise<void>;
   resendConfirmationCode: (email: string) => Promise<void>;
@@ -96,8 +97,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
       async signIn(email, password) {
         await startSession(email, password);
       },
-      async signUp(email, password) {
-        const { confirmed } = await cognito.signUp(email, password);
+      async signUp(email, password, birthdate) {
+        const { confirmed } = await cognito.signUp(email, password, birthdate);
         if (confirmed) {
           await startSession(email, password);
           return { needsEmailConfirmation: false };

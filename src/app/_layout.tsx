@@ -113,6 +113,10 @@ function RootNavigator() {
         <Stack.Screen name="confirm-email" />
       </Stack.Protected>
 
+      {/* Open to everyone, signed in or not. */}
+      <Stack.Screen name="privacy" />
+      <Stack.Screen name="terms" />
+
       {/* Signed in: the app. Signing out removes these from history. */}
       <Stack.Protected guard={!!session}>
         <Stack.Screen name="(app)" />

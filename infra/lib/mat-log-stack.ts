@@ -22,6 +22,7 @@ import {
   Stack,
   type StackProps,
   aws_apigatewayv2 as apigw,
+  aws_apigatewayv2_authorizers as authorizers,
   aws_apigatewayv2_integrations as integrations,
   aws_budgets as budgets,
   aws_certificatemanager as acm,
@@ -36,6 +37,7 @@ import {
   aws_route53 as route53,
   aws_route53_targets as targets,
   aws_s3 as s3,
+  aws_ses as ses,
   aws_s3_deployment as s3deploy,
   aws_secretsmanager as secretsmanager,
   custom_resources as cr,
@@ -70,6 +72,14 @@ export type MatLogStackProps = StackProps & {
    * served at the domain and at www., with a free HTTPS certificate.
    */
   domainName?: string;
+  /**
+   * Send sign-up and password-reset emails through Amazon SES from the domain
+   * instead of Cognito's built-in sender (50 a day). Turn on only after AWS
+   * approves SES production access: in the SES sandbox, codes to new users fail.
+   */
+  sesEmail?: boolean;
+  /** USDA FoodData Central key for food search. Without one, USDA's tiny shared DEMO_KEY is used. */
+  usdaApiKey?: string;
 };
 
 export class MatLogStack extends Stack {
@@ -224,6 +234,34 @@ export class MatLogStack extends Stack {
     migrate.executeAfter(dbConstruct);
 
     // -------------------------------------------------------------------
+    // Your domain (optional): its Route 53 zone, used for the web app's address
+    // and for sending email from it.
+    // -------------------------------------------------------------------
+    if (props.sesEmail && !props.domainName) {
+      throw new Error('Sending email through SES needs your domain (-c domain=...).');
+    }
+    if (props.domainName && this.region !== 'us-east-1') {
+      throw new Error(
+        'A custom domain needs the stack in us-east-1, where CloudFront certificates live.',
+      );
+    }
+    const zone = props.domainName
+      ? route53.HostedZone.fromLookup(this, 'WebZone', { domainName: props.domainName })
+      : undefined;
+    if (zone) {
+      // Lets SES send as the domain: DKIM records prove its mail is genuine.
+      new ses.EmailIdentity(this, 'EmailIdentity', {
+        identity: ses.Identity.publicHostedZone(zone),
+      });
+      // Tells inboxes to report spoofed mail rather than act on it yet.
+      new route53.TxtRecord(this, 'DmarcRecord', {
+        zone,
+        recordName: '_dmarc',
+        values: ['v=DMARC1; p=none;'],
+      });
+    }
+
+    // -------------------------------------------------------------------
     // Sign-in: Cognito user pool with email + password.
     // -------------------------------------------------------------------
     const preTokenFn = new nodejs.NodejsFunction(this, 'PreTokenFunction', {
@@ -231,6 +269,14 @@ export class MatLogStack extends Stack {
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
       logGroup: logGroup('PreTokenLogs'),
+    });
+
+    // Refuses sign-ups from anyone under 13 (see lambda/pre-signup).
+    const preSignUpFn = new nodejs.NodejsFunction(this, 'PreSignUpFunction', {
+      entry: join(lambdaDir, 'pre-signup', 'index.ts'),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      logGroup: logGroup('PreSignUpLogs'),
     });
 
     const userPool = new cognito.UserPool(this, 'UserPool', {
@@ -249,12 +295,27 @@ export class MatLogStack extends Stack {
       },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
       featurePlan: cognito.FeaturePlan.LITE,
-      lambdaTriggers: { preTokenGeneration: preTokenFn },
+      // The app sends Cognito's standard birthdate attribute at sign-up. Don't list it
+      // under standardAttributes: changing that schema would replace the pool and
+      // delete every account.
+      lambdaTriggers: { preTokenGeneration: preTokenFn, preSignUp: preSignUpFn },
       userVerification: {
         emailSubject: 'Your Mat Log code',
         emailBody: 'Your Mat Log confirmation code is {####}',
         emailStyle: cognito.VerificationEmailStyle.CODE,
       },
+      // Cognito's own sender allows only 50 emails a day. SES (once AWS approves the
+      // account for production sending) has no practical limit and sends from the domain.
+      ...(props.sesEmail && props.domainName
+        ? {
+            email: cognito.UserPoolEmail.withSES({
+              fromEmail: `no-reply@${props.domainName}`,
+              fromName: 'Mat Log',
+              sesVerifiedDomain: props.domainName,
+              sesRegion: this.region,
+            }),
+          }
+        : {}),
       // Never lose accounts by accident.
       removalPolicy: RemovalPolicy.RETAIN,
     });
@@ -336,6 +397,35 @@ export class MatLogStack extends Stack {
       // fresh Lambda integration instead of trying to convert the old one in place.
       integration: new integrations.HttpLambdaIntegration('PostgrestLambda', postgrestFn),
     });
+    // Food search: a Lambda holding the USDA key, outside the VPC so it can reach
+    // USDA. Only signed-in users can call it; API Gateway checks their Cognito token.
+    const foodSearchFn = new nodejs.NodejsFunction(this, 'FoodSearchFunction', {
+      entry: join(lambdaDir, 'food-search', 'index.ts'),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(10),
+      environment: props.usdaApiKey ? { USDA_API_KEY: props.usdaApiKey } : {},
+      logGroup: logGroup('FoodSearchLogs'),
+    });
+    const foodSearch = new integrations.HttpLambdaIntegration('FoodSearch', foodSearchFn);
+    httpApi.addRoutes({
+      path: '/food/search',
+      methods: [apigw.HttpMethod.GET],
+      integration: foodSearch,
+      authorizer: new authorizers.HttpJwtAuthorizer(
+        'CognitoAuthorizer',
+        `https://cognito-idp.${this.region}.amazonaws.com/${userPool.userPoolId}`,
+        { jwtAudience: [appClient.userPoolClientId] },
+      ),
+    });
+    // The browser's CORS preflight carries no token, so it can't be authorized.
+    httpApi.addRoutes({
+      path: '/food/search',
+      methods: [apigw.HttpMethod.OPTIONS],
+      integration: foodSearch,
+    });
+
     // Cap request rates so a bug or abuse can't run up the bill.
     const stage = httpApi.defaultStage!.node.defaultChild as apigw.CfnStage;
     stage.defaultRouteSettings = { throttlingRateLimit: 50, throttlingBurstLimit: 100 };
@@ -355,14 +445,9 @@ export class MatLogStack extends Stack {
       });
       // A custom domain needs a certificate (in us-east-1, where CloudFront reads them)
       // and DNS records pointing at the distribution.
-      let zone: route53.IHostedZone | undefined;
       let certificate: acm.ICertificate | undefined;
       const siteDomains = props.domainName ? [props.domainName, `www.${props.domainName}`] : [];
-      if (props.domainName) {
-        if (this.region !== 'us-east-1') {
-          throw new Error('A custom domain needs the stack in us-east-1, where CloudFront certificates live.');
-        }
-        zone = route53.HostedZone.fromLookup(this, 'WebZone', { domainName: props.domainName });
+      if (props.domainName && zone) {
         certificate = new acm.Certificate(this, 'WebCertificate', {
           domainName: props.domainName,
           subjectAlternativeNames: [`www.${props.domainName}`],

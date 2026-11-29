@@ -31,7 +31,7 @@ Built with Expo (React Native) and TypeScript, running on AWS (Cognito, API Gate
 **Fuel (calorie tracking)**
 
 - Search hundreds of thousands of foods from [USDA FoodData Central](https://fdc.nal.usda.gov/) (results matching every word you typed come first, then generic foods before branded ones), pick a serving size and number of servings, and watch calories and macros update before adding it.
-- Scan a barcode on your phone to look up packaged foods in [Open Food Facts](https://world.openfoodfacts.org/).
+- Scan a barcode with your camera, in the phone app or the browser, or type the number (typos are caught by the check digit), to look up packaged foods in [Open Food Facts](https://world.openfoodfacts.org/).
 - Quick add for anything else: type in a name, calories, and optional protein, carbs, and fat.
 - **Create food**: save your own foods (homemade meals, team snacks) with a serving, calories, macros, and optional vitamins and minerals. They live under My foods and log like any searched food.
 - **Favorites**: star any food on its detail screen and log it from the Favorites tab in one tap.
@@ -175,10 +175,10 @@ Fill in `.env` with the values from the deploy output:
 EXPO_PUBLIC_API_URL=https://abc123.execute-api.us-east-1.amazonaws.com
 EXPO_PUBLIC_COGNITO_REGION=us-east-1
 EXPO_PUBLIC_COGNITO_CLIENT_ID=your-app-client-id
-EXPO_PUBLIC_USDA_API_KEY=your-usda-key
+USDA_API_KEY=your-usda-key
 ```
 
-The USDA key powers food search. Get one free in about a minute at [fdc.nal.usda.gov/api-key-signup](https://fdc.nal.usda.gov/api-key-signup) (1,000 searches per hour). Without it the app falls back to USDA's shared `DEMO_KEY`, which runs out after a handful of searches. Barcode scanning (Open Food Facts) needs no key.
+The USDA key powers food search. Get one free in about a minute at [fdc.nal.usda.gov/api-key-signup](https://fdc.nal.usda.gov/api-key-signup) (1,000 searches per hour). It never ships in the app: the deploy hands it to a small Lambda that runs searches for signed-in users and caches popular ones. Without it the server falls back to USDA's shared `DEMO_KEY`, which runs out after a handful of searches. Barcode scanning (Open Food Facts) needs no key, and works in the browser as well as the phone app.
 
 `.env` is gitignored, but none of these values are secret: every request is protected by the user's Cognito token and row-level security in Postgres.
 
@@ -234,5 +234,4 @@ Next up, from the full list in [docs/ROADMAP.md](docs/ROADMAP.md):
 - [ ] Weigh-in reminders
 - [ ] Practice weight-loss and sweat-rate charts
 - [ ] Apple Health sync
-- [ ] Proxy food search through a Lambda so the USDA key stays server-side
 - [ ] Import data from an old Supabase project by email

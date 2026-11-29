@@ -4,7 +4,6 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,7 +23,6 @@ import {
   defaultMealForTime,
   type MealType,
 } from '@/features/nutrition/summary';
-import { foodSearchConfig } from '@/lib/env';
 import { toDateKey } from '@/utils/dates';
 import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
@@ -70,13 +68,11 @@ export default function AddFoodScreen() {
           ) : null}
         </View>
         <View style={styles.actions}>
-          {Platform.OS !== 'web' ? (
-            <ActionChip
-              icon="barcode-outline"
-              label="Scan barcode"
-              onPress={() => router.push({ pathname: '/food/scan', params: routeParams })}
-            />
-          ) : null}
+          <ActionChip
+            icon="barcode-outline"
+            label="Scan barcode"
+            onPress={() => router.push({ pathname: '/food/scan', params: routeParams })}
+          />
           <ActionChip
             icon="flash-outline"
             label="Quick add"
@@ -126,11 +122,7 @@ export default function AddFoodScreen() {
           <FoodLibrary meal={meal} dateKey={dateKey} />
         )}
         <Text style={styles.footnote}>
-          Food data from USDA FoodData Central
-          {Platform.OS !== 'web' ? ' and Open Food Facts' : ''}.
-          {foodSearchConfig.usingDemoKey && __DEV__
-            ? ' Using the shared demo key, which allows only a few searches per hour.'
-            : ''}
+          Food data from USDA FoodData Central and Open Food Facts.
         </Text>
       </ScrollView>
     </View>
