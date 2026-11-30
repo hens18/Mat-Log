@@ -3,7 +3,14 @@ import { Platform } from 'react-native';
 import { env } from '@/lib/env';
 import { getIdToken } from '@/lib/session';
 
-import { fromOpenFoodFacts, fromUsda, rankResults, type FoodItem, type UsdaFood } from './foodItem';
+import {
+  fromOpenFoodFacts,
+  fromUsda,
+  rankResults,
+  type FoodItem,
+  type OffProduct,
+  type UsdaFood,
+} from './foodItem';
 
 const OFF_PRODUCT_URL = 'https://world.openfoodfacts.org/api/v2/product';
 
@@ -51,8 +58,13 @@ export async function searchFoods(query: string, signal?: AbortSignal): Promise<
     throw new FoodDatabaseError('network', `Food search failed (${response.status}). Try again.`);
   }
 
-  const body = (await response.json()) as { foods?: UsdaFood[] };
-  const items = (body.foods ?? []).map(fromUsda).filter((item): item is FoodItem => item !== null);
+  // USDA's generic and national-brand foods, then Open Food Facts' packaged foods
+  // (store brands like Aldi), ranked together by how well they match.
+  const body = (await response.json()) as { foods?: UsdaFood[]; products?: OffProduct[] };
+  const items = [
+    ...(body.foods ?? []).map(fromUsda),
+    ...(body.products ?? []).map((product) => fromOpenFoodFacts(product, product.code ?? '')),
+  ].filter((item): item is FoodItem => item !== null);
   return rankResults(items, query);
 }
 
