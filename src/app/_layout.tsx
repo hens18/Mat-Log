@@ -11,13 +11,14 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
-import { Stack } from 'expo-router';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Toaster } from 'sonner-native';
 
+import { Button } from '@/components/Button';
 import { SetupRequired } from '@/components/SetupRequired';
 import { colors, fonts, radius } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
@@ -29,8 +30,11 @@ import {
   queryPersister,
   wireNetworkAndFocus,
 } from '@/lib/queryClient';
+import { errorTrackingEnabled, initErrorTracking, reportError, Sentry } from '@/lib/sentry';
 
-export default function RootLayout() {
+initErrorTracking();
+
+function RootLayout() {
   const [queryClient] = useState(() => {
     wireNetworkAndFocus();
     return createQueryClient();
@@ -84,6 +88,25 @@ export default function RootLayout() {
   );
 }
 
+export default errorTrackingEnabled ? Sentry.wrap(RootLayout) : RootLayout;
+
+/** Shown instead of a blank screen when something crashes; the crash is reported. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    reportError(error);
+  }, [error]);
+  return (
+    <View style={styles.crash}>
+      <Text style={styles.crashTitle}>Something went wrong</Text>
+      <Text style={styles.crashBody}>
+        Mat Log hit an error. Your saved data is safe. Try again, and if it keeps happening, it has
+        been reported so it can be fixed.
+      </Text>
+      <Button title="Try again" onPress={retry} />
+    </View>
+  );
+}
+
 function Loading() {
   return (
     <View style={styles.loading}>
@@ -129,6 +152,28 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  crash: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    padding: 24,
+    backgroundColor: colors.background,
+  },
+  crashTitle: {
+    fontSize: 22,
+    fontFamily: fonts.bold,
+    color: colors.text,
+    textAlign: 'center',
+  },
+  crashBody: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: fonts.regular,
+    color: colors.textMuted,
+    textAlign: 'center',
+    maxWidth: 360,
   },
   loading: {
     flex: 1,

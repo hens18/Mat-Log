@@ -259,4 +259,21 @@ describe('MatLogStack', () => {
       JwtConfiguration: Match.objectLike({ Audience: Match.anyValue() }),
     });
   });
+
+  it('emails alerts when the API or its Lambdas fail, within the free alarm allowance', () => {
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 3);
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      MetricName: '5xx',
+      Namespace: 'AWS/ApiGateway',
+      Threshold: 5,
+      AlarmActions: Match.anyValue(),
+    });
+    template.hasResourceProperties('AWS::SNS::Subscription', {
+      Protocol: 'email',
+      Endpoint: 'coach@example.com',
+    });
+    // The pre-sign-up trigger refuses under-13s by throwing, so it must not page anyone.
+    const alarms = Object.values(template.findResources('AWS::CloudWatch::Alarm'));
+    assert.ok(alarms.every((a) => !JSON.stringify(a).includes('PreSignUp')));
+  });
 });

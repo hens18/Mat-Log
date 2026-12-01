@@ -36,7 +36,8 @@ export default function PrivacyScreen() {
             'Amazon Web Services stores your data and runs the app, in the United States (us-east-1). Data is encrypted in transit and at rest.',
             'Amazon Cognito and Amazon email services handle sign-in and send your confirmation and password-reset codes.',
             'USDA FoodData Central receives the words you type into food search. Searches go through Mat Log’s server, so the USDA doesn’t receive your identity.',
-            'Open Food Facts receives the barcode number when you scan or type one, sent from your device.',
+            'Open Food Facts receives the barcode number when you scan or type one, and the words you type into food search, through Mat Log\u2019s server.',
+            'Sentry receives an error report if the app crashes: what went wrong, which screen it was on, and your device or browser type. Reports never include your email, IP address, or anything you log.',
           ],
         },
         {
