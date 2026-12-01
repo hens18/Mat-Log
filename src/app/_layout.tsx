@@ -34,6 +34,11 @@ import { errorTrackingEnabled, initErrorTracking, reportError, Sentry } from '@/
 
 initErrorTracking();
 
+// The screen the root stack falls back to when the current one goes away,
+// such as the app's screens on sign-out. Without it, that's whatever sits
+// just before them, which is a legal page.
+export const unstable_settings = { anchor: 'sign-in' };
+
 function RootLayout() {
   const [queryClient] = useState(() => {
     wireNetworkAndFocus();

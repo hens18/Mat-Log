@@ -1,6 +1,7 @@
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Button } from '@/components/Button';
 import { colors, fonts, spacing } from '@/constants/theme';
 import { LEGAL_UPDATED } from '@/constants/legal';
 
@@ -54,6 +55,12 @@ export function LegalPage({
             ))}
           </View>
         ))}
+        {/* Opened from a link or a home screen shortcut, there may be no screen to go back to. */}
+        <Button
+          title="Back to Mat Log"
+          variant="secondary"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        />
       </ScrollView>
     </>
   );
