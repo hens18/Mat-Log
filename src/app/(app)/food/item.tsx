@@ -18,7 +18,16 @@ import { colors, fonts, radius, spacing } from '@/constants/theme';
 import { MACRO_COLORS } from '@/features/nutrition/colors';
 import { MealPicker } from '@/features/nutrition/components/MealPicker';
 import { NutrientList } from '@/features/nutrition/components/NutrientList';
-import { nutritionFor, parseQuantity, type FoodItem } from '@/features/nutrition/foodItem';
+import {
+  convertQuantity,
+  isGramServing,
+  MAX_ENTRY_GRAMS,
+  maxServings,
+  nutritionFor,
+  parseQuantity,
+  quantityStep,
+  type FoodItem,
+} from '@/features/nutrition/foodItem';
 import { useRememberedFoodItem } from '@/features/nutrition/foodSearchHooks';
 import { useCreateFoodLog } from '@/features/nutrition/hooks';
 import { entryFromItem } from '@/features/nutrition/library';
@@ -35,8 +44,6 @@ import { fromDateKey, toDateKey } from '@/utils/dates';
 import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
-
-const QUANTITY_STEP = 0.5;
 
 type Params = { key?: string; meal?: string; date?: string };
 
@@ -73,18 +80,36 @@ function FoodItemForm({ item, params }: { item: FoodItem; params: Params }) {
     params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : toDateKey(new Date());
 
   const serving = item.servings[servingIndex];
-  const quantity = parseQuantity(quantityText);
+  const max = maxServings(serving);
+  const quantity = parseQuantity(quantityText, max);
+  const step = quantityStep(serving);
+  const inGrams = isGramServing(serving);
   const totals = nutritionFor(item, serving, quantity ?? 0);
 
-  function step(delta: number) {
+  function changeBy(delta: number) {
     haptics.selection();
-    const next = Math.max(QUANTITY_STEP, Math.round(((quantity ?? 1) + delta) * 100) / 100);
-    setQuantityText(String(Math.min(next, 100)));
+    const next = Math.max(step, Math.round(((quantity ?? (inGrams ? 0 : 1)) + delta) * 100) / 100);
+    setQuantityText(String(Math.min(next, max)));
+  }
+
+  function chooseServing(index: number) {
+    const next = item.servings[index];
+    // Keep the same amount of food: 1 scoop of 112 g becomes 112 in grams.
+    if (quantity !== null) setQuantityText(String(convertQuantity(quantity, serving, next)));
+    setServingIndex(index);
+    setError(null);
   }
 
   async function handleAdd() {
     if (quantity === null) {
-      setError('Enter how many servings, like 1 or 1.5.');
+      const typed = Number(quantityText.trim().replace(',', '.'));
+      setError(
+        typed > max
+          ? `That's more than ${MAX_ENTRY_GRAMS / 1000} kg of food. Check the amount.`
+          : inGrams
+            ? 'Enter how many grams, like 185.'
+            : 'Enter how many servings, like 1 or 1.5.',
+      );
       return;
     }
     setError(null);
@@ -181,7 +206,7 @@ function FoodItemForm({ item, params }: { item: FoodItem; params: Params }) {
             <Text style={styles.kcalUnit}>kcal</Text>
           </View>
           <Text style={styles.muted}>
-            {quantity ?? 0} × {serving.label}
+            {inGrams ? `${quantity ?? 0} g` : `${quantity ?? 0} × ${serving.label}`}
           </Text>
           <View style={styles.macros}>
             {(
@@ -224,7 +249,7 @@ function FoodItemForm({ item, params }: { item: FoodItem; params: Params }) {
                   onPress={() => {
                     if (selected) return;
                     haptics.selection();
-                    setServingIndex(i);
+                    chooseServing(i);
                   }}
                   style={[styles.serving, i > 0 && styles.divider]}>
                   <Ionicons
@@ -245,18 +270,26 @@ function FoodItemForm({ item, params }: { item: FoodItem; params: Params }) {
         </View>
 
         <View style={styles.field}>
-          <Text style={styles.label}>Number of servings</Text>
+          <Text style={styles.label}>{inGrams ? 'Amount in grams' : 'Number of servings'}</Text>
           <View style={styles.quantityRow}>
-            <StepButton icon="remove" label="Fewer servings" onPress={() => step(-QUANTITY_STEP)} />
+            <StepButton
+              icon="remove"
+              label={inGrams ? '10 grams less' : 'Fewer servings'}
+              onPress={() => changeBy(-step)}
+            />
             <TextInput
               value={quantityText}
               onChangeText={setQuantityText}
               keyboardType="decimal-pad"
               selectTextOnFocus
-              accessibilityLabel="Number of servings"
+              accessibilityLabel={inGrams ? 'Amount in grams' : 'Number of servings'}
               style={styles.quantityInput}
             />
-            <StepButton icon="add" label="More servings" onPress={() => step(QUANTITY_STEP)} />
+            <StepButton
+              icon="add"
+              label={inGrams ? '10 grams more' : 'More servings'}
+              onPress={() => changeBy(step)}
+            />
           </View>
         </View>
 

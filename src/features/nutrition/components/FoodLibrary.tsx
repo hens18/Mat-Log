@@ -11,7 +11,7 @@ import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
 
-import { nutritionFor, type FoodItem } from '../foodItem';
+import { amountLabel, nutritionFor, type FoodItem } from '../foodItem';
 import { rememberFoodItem } from '../foodSearchHooks';
 import { useCreateFoodLog, useFoodLogs } from '../hooks';
 import {
@@ -119,7 +119,7 @@ function RecentList({ meal, dateKey }: FoodLibraryProps) {
           title={template.name}
           subtitle={`${template.calories} kcal${
             template.serving_label
-              ? ` · ${template.servings === 1 ? '' : `${template.servings} × `}${template.serving_label}`
+              ? ` · ${amountLabel(template.servings, template.serving_label)}`
               : ''
           }`}
           openLabel={`Adjust ${template.name} before adding`}
