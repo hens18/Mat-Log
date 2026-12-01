@@ -1,5 +1,6 @@
 // Locks in the security- and cost-critical settings of the AWS stack.
 
+import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,12 @@ writeFileSync(join(assetDir, 'postgrest'), 'binary');
 const webDir = mkdtempSync(join(tmpdir(), 'web-build-'));
 writeFileSync(join(webDir, 'index.html'), '<!doctype html>');
 
-function synth(alertEmail?: string, database: DatabaseKind = 'rds', domainName?: string) {
+function synth(
+  alertEmail?: string,
+  database: DatabaseKind = 'rds',
+  domainName?: string,
+  sesEmail = false,
+) {
   const app = new App({
     context: {
       'availability-zones:account=123456789012:region=us-east-1': ['us-east-1a', 'us-east-1b'],
@@ -37,6 +43,8 @@ function synth(alertEmail?: string, database: DatabaseKind = 'rds', domainName?:
     alertEmail,
     webDir,
     domainName,
+    sesEmail,
+    usdaApiKey: 'test-usda-key',
   });
   return Template.fromStack(stack);
 }
@@ -201,9 +209,54 @@ describe('MatLogStack', () => {
     withDomain.hasResourceProperties('AWS::CloudFront::Distribution', {
       DistributionConfig: Match.objectLike({ Aliases: ['matlog.app', 'www.matlog.app'] }),
     });
-    withDomain.resourceCountIs('AWS::Route53::RecordSet', 4);
+    // A and AAAA for the apex and www., 3 DKIM records for SES, and DMARC.
+    withDomain.resourceCountIs('AWS::Route53::RecordSet', 8);
+    withDomain.resourceCountIs('AWS::SES::EmailIdentity', 1);
     withDomain.hasOutput('WebUrl', { Value: 'https://matlog.app' });
     // Without a domain there's no certificate or DNS to manage.
     template.resourceCountIs('AWS::CertificateManager::Certificate', 0);
+  });
+
+  it('sends sign-up email through SES only when asked, and needs the domain for it', () => {
+    // Default: Cognito's own sender, so a sandboxed SES account can't break sign-up.
+    const domainOnly = synth(undefined, 'rds', 'matlog.app');
+    domainOnly.hasResourceProperties('AWS::Cognito::UserPool', {
+      EmailConfiguration: Match.absent(),
+    });
+    const withSes = synth(undefined, 'rds', 'matlog.app', true);
+    withSes.hasResourceProperties('AWS::Cognito::UserPool', {
+      EmailConfiguration: Match.objectLike({
+        EmailSendingAccount: 'DEVELOPER',
+        From: 'Mat Log <no-reply@matlog.app>',
+      }),
+    });
+    assert.throws(() => synth(undefined, 'rds', undefined, true), /needs your domain/);
+  });
+
+  it('refuses under-13 sign-ups with a pre-sign-up trigger', () => {
+    template.hasResourceProperties('AWS::Cognito::UserPool', {
+      LambdaConfig: Match.objectLike({
+        PreSignUp: Match.anyValue(),
+        PreTokenGeneration: Match.anyValue(),
+      }),
+    });
+  });
+
+  it('serves food search to signed-in users only, keeping the USDA key on the server', () => {
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: { USDA_API_KEY: 'test-usda-key' } },
+    });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: 'GET /food/search',
+      AuthorizationType: 'JWT',
+    });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: 'OPTIONS /food/search',
+      AuthorizationType: 'NONE',
+    });
+    template.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', {
+      AuthorizerType: 'JWT',
+      JwtConfiguration: Match.objectLike({ Audience: Match.anyValue() }),
+    });
   });
 });

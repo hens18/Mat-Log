@@ -1,5 +1,5 @@
 import { Link, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -25,6 +25,12 @@ type AuthFormProps = {
   footerHref: Href;
   /** A small link under the form, like "Forgot password?". */
   secondaryLink?: { label: string; href: Href };
+  /** More fields, shown after the password. */
+  extraFields?: ReactNode;
+  /** Checks the extra fields; returns an error message, or null when they're fine. */
+  validateExtra?: () => string | null;
+  /** Fine print under the submit button. */
+  note?: ReactNode;
 };
 
 export function AuthForm({
@@ -37,6 +43,9 @@ export function AuthForm({
   footerLinkLabel,
   footerHref,
   secondaryLink,
+  extraFields,
+  validateExtra,
+  note,
 }: AuthFormProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,6 +67,11 @@ export function AuthForm({
     }
     if (password.length === 0) {
       setError('Enter your password.');
+      return;
+    }
+    const extraError = validateExtra?.();
+    if (extraError) {
+      setError(extraError);
       return;
     }
 
@@ -112,9 +126,10 @@ export function AuthForm({
                   ? `At least ${MIN_PASSWORD_LENGTH} characters, with a number`
                   : 'Your password'
               }
-              returnKeyType="go"
-              onSubmitEditing={handleSubmit}
+              returnKeyType={extraFields ? 'next' : 'go'}
+              onSubmitEditing={extraFields ? undefined : handleSubmit}
             />
+            {extraFields}
 
             {error ? (
               <Text accessibilityRole="alert" style={styles.error}>
@@ -128,6 +143,7 @@ export function AuthForm({
             ) : null}
 
             <Button title={submitLabel} onPress={handleSubmit} loading={submitting} />
+            {note}
             {secondaryLink ? (
               <Link href={secondaryLink.href} style={styles.secondaryLink}>
                 {secondaryLink.label}

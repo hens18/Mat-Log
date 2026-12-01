@@ -20,6 +20,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { SegmentedControl } from '@/components/SegmentedControl';
 import { TextField } from '@/components/TextField';
 import { colors, fonts, spacing } from '@/constants/theme';
+import { isDefinitelyTooYoung, MIN_AGE } from '@/features/auth/age';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useConvertWeightUnit, useProfile, useUpdateProfile } from '@/features/profile/hooks';
 import { parseWeight } from '@/features/weigh-ins/kind';
@@ -113,6 +114,10 @@ function ProfileForm({ profile }: { profile: Profile }) {
       (!/^\d{4}$/.test(yearText) || birth_year < 1900 || birth_year > thisYear)
     ) {
       setError(`Birth year must be a year like 2008, no later than ${thisYear}.`);
+      return;
+    }
+    if (birth_year !== null && isDefinitelyTooYoung(birth_year)) {
+      setError(`Mat Log is for wrestlers ${MIN_AGE} and older.`);
       return;
     }
 
@@ -316,6 +321,22 @@ function ProfileForm({ profile }: { profile: Profile }) {
             title="Season summary and export"
             detail="Shareable season card, CSV spreadsheets, and a PDF for your coach"
             onPress={() => router.push('/season')}
+          />
+        </Card>
+
+        <Card style={styles.section}>
+          <Text style={styles.sectionTitle}>About</Text>
+          <LinkRow
+            icon="shield-checkmark-outline"
+            title="Privacy Policy"
+            detail="What Mat Log stores and who can see it"
+            onPress={() => router.push('/privacy')}
+          />
+          <LinkRow
+            icon="document-text-outline"
+            title="Terms of Use"
+            detail="Not medical advice, and other ground rules"
+            onPress={() => router.push('/terms')}
           />
         </Card>
 

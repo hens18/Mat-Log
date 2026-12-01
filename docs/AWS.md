@@ -125,6 +125,21 @@ This project sets it once under `"context"` in `infra/cdk.json` (`"domain": "you
 
 To change the monthly budget (default $50): `npx cdk deploy -c alertEmail=you@example.com -c monthlyBudgetUsd=40`.
 
+### Sending email through SES
+
+Cognito's built-in email sends at most 50 messages a day, which a few teams signing up at once would hit. With your domain deployed, the stack also sets up Amazon SES for it (DKIM and DMARC records, so mail from `no-reply@yourmatlog.com` isn't treated as spam). Cognito keeps using its own sender until you switch, because a new SES account starts in a sandbox that can only email verified addresses, and sign-up codes to new users would fail.
+
+1. In the AWS console, open **Amazon SES**, then **Account dashboard**, then **Request production access**. Choose **Transactional**, enter `https://yourmatlog.com` as the website, and describe the use: "Account confirmation and password reset codes for Mat Log, a wrestling weight tracker. Only users who sign up receive email; no marketing." AWS usually answers within a day.
+2. Once approved, add `"email": "ses"` next to `"domain"` in `infra/cdk.json` (or pass `-c email=ses`) and deploy. Codes now come from `Mat Log <no-reply@yourmatlog.com>`.
+
+### Food search
+
+Food search runs through a Lambda (`infra/lambda/food-search`) behind `GET /food/search` on the API. API Gateway checks the caller's Cognito token first, so only signed-in users can use it, and the Lambda adds the USDA key, which never ships in the app. Popular searches are cached for an hour to stay well under USDA's 1,000 searches an hour. Put the key in the repo root's `.env` as `USDA_API_KEY` before deploying. If you outgrow the limit, USDA raises it on request.
+
+### Age requirement
+
+Sign-up asks for a birth month and year and refuses anyone under 13 (US law, COPPA, requires parental consent below that). The app checks first, and a Cognito pre-sign-up Lambda (`infra/lambda/pre-signup`) enforces it on the server. The birthdate is stored in Cognito's standard `birthdate` attribute, and the birth year is copied into the profile on first sign-in for nutrition targets.
+
 ## Updating
 
 After pulling changes, run `npx cdk deploy` again from `infra`. That also rebuilds and republishes the web app, and clears CloudFront's cache so visitors get the new version right away. New SQL migrations apply automatically during the deploy, before the API restarts. If a migration fails, the deploy stops and rolls back, and the error is in the **MigrateFunction** and **MigrateStartFunction** logs in CloudWatch.

@@ -5,6 +5,8 @@
 //   npx cdk deploy -c alertEmail=you@example.com    email you as spend nears the budget
 //   npx cdk deploy -c domain=matlog.app             serve the web app at your own domain
 //                                                   (needs a Route 53 hosted zone for it)
+//   npx cdk deploy -c email=ses                     send sign-up codes through SES
+//                                                   (after SES production access)
 //   npx cdk deploy -c web=false                     skip building and hosting the web app
 //                                                   (removes the site if it was deployed)
 
@@ -14,7 +16,7 @@ import { App } from 'aws-cdk-lib';
 
 import { ensurePostgrestAsset } from '../lib/postgrest-asset';
 import { MatLogStack, type DatabaseKind } from '../lib/mat-log-stack';
-import { buildWeb } from '../lib/web-build';
+import { buildWeb, readRootEnv } from '../lib/web-build';
 
 async function main() {
   const app = new App();
@@ -39,6 +41,13 @@ async function main() {
     monthlyBudgetUsd: budget ? Number(budget) : undefined,
     webDir: web ? buildWeb(join(__dirname, '..', '..')) : undefined,
     domainName: domain || undefined,
+    sesEmail: String(app.node.tryGetContext('email') ?? '') === 'ses',
+    // Older .env files name it EXPO_PUBLIC_USDA_API_KEY; the app no longer reads it.
+    usdaApiKey: readRootEnv(
+      join(__dirname, '..', '..'),
+      'USDA_API_KEY',
+      'EXPO_PUBLIC_USDA_API_KEY',
+    ),
   });
   app.synth();
 }

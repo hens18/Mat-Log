@@ -8,7 +8,7 @@
     "deploy": "cdk deploy",
     "destroy": "cdk destroy",
     "typecheck": "tsx lib/sql-bundle.ts && tsc --noEmit",
-    "test": "tsx lib/sql-bundle.ts && node --test --import tsx test/stack.test.ts",
+    "test": "tsx lib/sql-bundle.ts && node --test --import tsx test/stack.test.ts test/pre-signup.test.ts test/food-search.test.ts",
     "test:integration": "node --test --import tsx test/api.integration.ts test/postgrest-lambda.integration.ts",
     "local": "tsx test/local-stack.ts up .local",
     "postgrest": "tsx lib/postgrest-asset.ts"

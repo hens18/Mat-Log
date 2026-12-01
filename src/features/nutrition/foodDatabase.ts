@@ -1,14 +1,20 @@
 import { Platform } from 'react-native';
 
-import { foodSearchConfig } from '@/lib/env';
+import { env } from '@/lib/env';
+import { getIdToken } from '@/lib/session';
 
-import { fromOpenFoodFacts, fromUsda, rankResults, type FoodItem, type UsdaFood } from './foodItem';
+import {
+  fromOpenFoodFacts,
+  fromUsda,
+  rankResults,
+  type FoodItem,
+  type OffProduct,
+  type UsdaFood,
+} from './foodItem';
 
-const USDA_SEARCH_URL = 'https://api.nal.usda.gov/fdc/v1/foods/search';
 const OFF_PRODUCT_URL = 'https://world.openfoodfacts.org/api/v2/product';
-const PAGE_SIZE = 25;
 
-export type FoodDatabaseErrorCode = 'rate_limited' | 'bad_key' | 'network';
+export type FoodDatabaseErrorCode = 'rate_limited' | 'signed_out' | 'network';
 
 export class FoodDatabaseError extends Error {
   constructor(
@@ -27,36 +33,38 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-/** Searches USDA FoodData Central: generic reference foods plus branded products. */
+/**
+ * Searches USDA FoodData Central (generic reference foods plus branded products)
+ * through Mat Log's API, which holds the USDA key (infra/lambda/food-search).
+ */
 export async function searchFoods(query: string, signal?: AbortSignal): Promise<FoodItem[]> {
-  const params = new URLSearchParams({
-    api_key: foodSearchConfig.usdaApiKey,
-    query,
-    pageSize: String(PAGE_SIZE),
-    dataType: 'Foundation,SR Legacy,Survey (FNDDS),Branded',
+  const token = await getIdToken();
+  if (!token) throw new FoodDatabaseError('signed_out', 'Sign in again to search foods.');
+  const response = await request(`${env.apiUrl}/food/search?${new URLSearchParams({ query })}`, {
+    signal,
+    headers: { Authorization: `Bearer ${token}` },
   });
-  const response = await request(`${USDA_SEARCH_URL}?${params}`, { signal });
 
   if (response.status === 429) {
     throw new FoodDatabaseError(
       'rate_limited',
-      foodSearchConfig.usingDemoKey
-        ? 'The shared demo key is out of searches for this hour. Add your own free USDA key to keep searching.'
-        : 'Too many searches right now. Wait a minute and try again.',
+      'Too many searches right now. Wait a minute and try again.',
     );
   }
   if (response.status === 401 || response.status === 403) {
-    throw new FoodDatabaseError(
-      'bad_key',
-      'The USDA API key was rejected. Check EXPO_PUBLIC_USDA_API_KEY.',
-    );
+    throw new FoodDatabaseError('signed_out', 'Sign in again to search foods.');
   }
   if (!response.ok) {
     throw new FoodDatabaseError('network', `Food search failed (${response.status}). Try again.`);
   }
 
-  const body = (await response.json()) as { foods?: UsdaFood[] };
-  const items = (body.foods ?? []).map(fromUsda).filter((item): item is FoodItem => item !== null);
+  // USDA's generic and national-brand foods, then Open Food Facts' packaged foods
+  // (store brands like Aldi), ranked together by how well they match.
+  const body = (await response.json()) as { foods?: UsdaFood[]; products?: OffProduct[] };
+  const items = [
+    ...(body.foods ?? []).map(fromUsda),
+    ...(body.products ?? []).map((product) => fromOpenFoodFacts(product, product.code ?? '')),
+  ].filter((item): item is FoodItem => item !== null);
   return rankResults(items, query);
 }
 
