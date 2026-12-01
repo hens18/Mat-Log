@@ -136,6 +136,13 @@ Cognito's built-in email sends at most 50 messages a day, which a few teams sign
 
 Food search runs through a Lambda (`infra/lambda/food-search`) behind `GET /food/search` on the API. API Gateway checks the caller's Cognito token first, so only signed-in users can use it, and the Lambda adds the USDA key, which never ships in the app. Popular searches are cached for an hour to stay well under USDA's 1,000 searches an hour. Put the key in the repo root's `.env` as `USDA_API_KEY` before deploying. If you outgrow the limit, USDA raises it on request.
 
+### Error tracking
+
+Two layers, both optional:
+
+- **Backend (CloudWatch).** Three alarms: the API returning 5 or more server errors in 5 minutes, and the data API or food search Lambda crashing. With `-c alertEmail=...` they email you when they trip and again when things recover; confirm the subscription email AWS sends. They fit in CloudWatch's free 10 alarms.
+- **App (Sentry).** Crashes in the app or website are reported to [Sentry](https://sentry.io) (free tier: 5,000 errors a month). Create a React Native project there, copy its DSN into `.env` as `EXPO_PUBLIC_SENTRY_DSN`, and deploy. Reports have the error, the screen, and the device or browser, and nothing personal: no IP, email, user ID, session replay, or search terms (see `src/lib/sentry.ts`).
+
 ### Age requirement
 
 Sign-up asks for a birth month and year and refuses anyone under 13 (US law, COPPA, requires parental consent below that). The app checks first, and a Cognito pre-sign-up Lambda (`infra/lambda/pre-signup`) enforces it on the server. The birthdate is stored in Cognito's standard `birthdate` attribute, and the birth year is copied into the profile on first sign-in for nutrition targets.

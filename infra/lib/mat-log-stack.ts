@@ -25,6 +25,8 @@ import {
   aws_apigatewayv2_authorizers as authorizers,
   aws_apigatewayv2_integrations as integrations,
   aws_budgets as budgets,
+  aws_cloudwatch as cloudwatch,
+  aws_cloudwatch_actions as cwActions,
   aws_certificatemanager as acm,
   aws_cloudfront as cloudfront,
   aws_cloudfront_origins as origins,
@@ -40,6 +42,8 @@ import {
   aws_ses as ses,
   aws_s3_deployment as s3deploy,
   aws_secretsmanager as secretsmanager,
+  aws_sns as sns,
+  aws_sns_subscriptions as subscriptions,
   custom_resources as cr,
   triggers,
 } from 'aws-cdk-lib';
@@ -510,6 +514,46 @@ export class MatLogStack extends Stack {
     // -------------------------------------------------------------------
     // Cost guardrail
     // -------------------------------------------------------------------
+    // -------------------------------------------------------------------
+    // Error alerts: email when the API or its Lambdas start failing. Three
+    // alarms, inside CloudWatch's free 10. (The pre-sign-up trigger is left out
+    // on purpose: refusing an under-13 sign-up counts as a Lambda error.)
+    // -------------------------------------------------------------------
+    const alarms = [
+      new cloudwatch.Alarm(this, 'ApiServerErrorsAlarm', {
+        alarmDescription: 'Mat Log API returned 5 or more server errors (5xx) in 5 minutes.',
+        metric: httpApi.metricServerError({ period: Duration.minutes(5), statistic: 'Sum' }),
+        threshold: 5,
+        evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      }),
+      ...(
+        [
+          ['PostgrestErrorsAlarm', postgrestFn, 'the data API (PostgREST)'],
+          ['FoodSearchErrorsAlarm', foodSearchFn, 'food search'],
+        ] as const
+      ).map(
+        ([id, fn, what]) =>
+          new cloudwatch.Alarm(this, id, {
+            alarmDescription: `The Lambda for ${what} crashed or timed out in the last 5 minutes.`,
+            metric: fn.metricErrors({ period: Duration.minutes(5), statistic: 'Sum' }),
+            threshold: 1,
+            evaluationPeriods: 1,
+            comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+          }),
+      ),
+    ];
+    if (props.alertEmail) {
+      const alertTopic = new sns.Topic(this, 'AlertTopic', { displayName: 'Mat Log alerts' });
+      alertTopic.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
+      for (const alarm of alarms) {
+        alarm.addAlarmAction(new cwActions.SnsAction(alertTopic));
+        alarm.addOkAction(new cwActions.SnsAction(alertTopic));
+      }
+    }
+
     if (props.alertEmail) {
       new budgets.CfnBudget(this, 'MonthlyBudget', {
         budget: {
