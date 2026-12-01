@@ -86,11 +86,48 @@ export function nutritionFor(item: FoodItem, serving: ServingOption, quantity: n
 }
 
 /** Parses a typed serving count like "1.5" or "1,5" (0 to 100). */
-export function parseQuantity(input: string): number | null {
+export function parseQuantity(input: string, max = 100): number | null {
   const normalized = input.trim().replace(',', '.');
   if (!/^\d*\.?\d+$/.test(normalized)) return null;
   const value = Math.round(Number(normalized) * 100) / 100;
-  return value > 0 && value <= 100 ? value : null;
+  return value > 0 && value <= max ? value : null;
+}
+
+/** How an amount reads: "185 g" for grams, "2 × 1 cup", or just "1 cup" for one serving. */
+export function amountLabel(servings: number, servingLabel: string): string {
+  if (servingLabel.trim().toLowerCase() === '1 g') return `${servings} g`;
+  return servings === 1 ? servingLabel : `${servings} × ${servingLabel}`;
+}
+
+/** The most food one entry can hold, so a typo like 1850 servings is caught. */
+export const MAX_ENTRY_GRAMS = 5000;
+
+/**
+ * How many of a serving one entry allows: up to 5 kg of food, so "1 g" takes
+ * 185 (grams) while "1 cup" stops at a sane number.
+ */
+export function maxServings(serving: ServingOption): number {
+  return Math.floor((MAX_ENTRY_GRAMS / serving.grams) * 100) / 100;
+}
+
+/** A serving small enough that people count it in grams, like "1 g". */
+export function isGramServing(serving: ServingOption): boolean {
+  return serving.grams <= 1;
+}
+
+/** How much the − and + buttons change the amount: 10 for grams, else half a serving. */
+export function quantityStep(serving: ServingOption): number {
+  return isGramServing(serving) ? 10 : 0.5;
+}
+
+/**
+ * The amount to show after switching serving sizes, keeping the same weight
+ * of food: 1 serving of 112 g becomes 112 when you switch to "1 g".
+ */
+export function convertQuantity(quantity: number, from: ServingOption, to: ServingOption): number {
+  const converted = (quantity * from.grams) / to.grams;
+  const rounded = isGramServing(to) ? Math.round(converted) : Math.round(converted * 100) / 100;
+  return Math.min(Math.max(rounded, isGramServing(to) ? 1 : 0.01), maxServings(to));
 }
 
 // ---------------------------------------------------------------------------
@@ -200,19 +237,41 @@ export function matchScore(item: FoodItem, query: string): number {
 }
 
 /**
+ * True when you typed a brand plus what you want, like "ryse protein": one of
+ * the words is part of the food's brand. A one-word search doesn't count, so
+ * "banana" keeps bananas ahead of products from a brand called Banana.
+ */
+export function matchesBrand(item: FoodItem, query: string): boolean {
+  const terms = words(query);
+  if (!item.brand || terms.length < 2) return false;
+  const brandWords = words(item.brand);
+  return terms.some((term) => term.length > 1 && matchesTerm(brandWords, term));
+}
+
+/**
  * Orders search results so foods matching every word you typed come first.
  * Without this, finishing a word can bury the right answer: "fairlife mil"
  * only matches Fairlife products, but "fairlife milk" also matches every
  * generic milk, which would otherwise jump ahead. Among equally good matches,
- * generic foods lead (a search for "banana" should start with bananas, not
- * banana-flavored products), and USDA's own order breaks any remaining ties.
+ * a food whose brand you typed comes next ("ryse protein shake" should start
+ * with Ryse, not every generic protein shake), then generic foods (a search
+ * for "banana" should start with bananas, not banana-flavored products), and
+ * the databases' own order breaks any remaining ties.
  */
 export function rankResults(items: FoodItem[], query: string): FoodItem[] {
   return items
-    .map((item, index) => ({ item, index, score: matchScore(item, query) }))
+    .map((item, index) => ({
+      item,
+      index,
+      score: matchScore(item, query),
+      brand: matchesBrand(item, query),
+    }))
     .sort(
       (a, b) =>
-        b.score - a.score || Number(b.item.generic) - Number(a.item.generic) || a.index - b.index,
+        b.score - a.score ||
+        Number(b.brand) - Number(a.brand) ||
+        Number(b.item.generic) - Number(a.item.generic) ||
+        a.index - b.index,
     )
     .map((r) => r.item);
 }

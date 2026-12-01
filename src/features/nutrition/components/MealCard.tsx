@@ -5,6 +5,7 @@ import { colors, fonts, radius, spacing } from '@/constants/theme';
 import { haptics } from '@/utils/haptics';
 
 import { MEAL_COLORS, MEAL_ICONS } from '../colors';
+import { amountLabel } from '../foodItem';
 import { MEAL_LABELS, type FoodLog, type MealType } from '../summary';
 
 type MealCardProps = {
@@ -19,8 +20,9 @@ type MealCardProps = {
 
 function servingLine(entry: FoodLog): string | null {
   if (!entry.serving_label) return entry.brand;
-  const amount = entry.servings === 1 ? '' : `${entry.servings} × `;
-  return [entry.brand, `${amount}${entry.serving_label}`].filter(Boolean).join(' · ');
+  return [entry.brand, amountLabel(entry.servings, entry.serving_label)]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function macroLine(entry: FoodLog): string | null {

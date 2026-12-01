@@ -2,8 +2,13 @@
 //   - USDA FoodData Central, with Mat Log's API key (which never ships in the
 //     app): generic foods plus national brands. Its search fails at random now
 //     and then (an HTTP 400 with an empty body), so failed calls are retried.
+//   - USDA again, matching the words against brand names only, so a brand in
+//     the search ("ryse protein shake") finds that brand's products instead of
+//     drowning in the 40,000 foods that match "protein shake".
 //   - Open Food Facts: crowd-sourced packaged foods, which covers store brands
-//     like Aldi, Kirkwood, or Great Value that USDA mostly lacks.
+//     like Aldi, Kirkwood, or Great Value that USDA mostly lacks. Searched for
+//     any of the words, ranked by relevance, since its entries are often named
+//     just by brand ("Ryse") and wouldn't match every word.
 // API Gateway only lets signed-in users reach this (a Cognito JWT authorizer),
 // and recent results are cached so popular searches don't use up USDA's
 // hourly limit.
@@ -14,6 +19,7 @@ const USDA_SEARCH_URL = 'https://api.nal.usda.gov/fdc/v1/foods/search';
 const OFF_SEARCH_URL = 'https://search.openfoodfacts.org/search';
 const OFF_FIELDS = 'code,product_name,generic_name,brands,serving_size,serving_quantity,nutriments';
 const USDA_PAGE_SIZE = '25';
+const USDA_BRAND_PAGE_SIZE = '15';
 const OFF_PAGE_SIZE = '20';
 const DATA_TYPES = 'Foundation,SR Legacy,Survey (FNDDS),Branded';
 const MAX_QUERY_LENGTH = 100;
@@ -68,12 +74,26 @@ function reply(statusCode: number, body: unknown, extra: Record<string, string> 
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function searchUsda(query: string): Promise<unknown[]> {
+/**
+ * The search's words, safe to put in USDA's and Open Food Facts' query syntax:
+ * symbols that mean something there (+ - : ( ) " * and so on) become spaces,
+ * and the operator words AND, OR and NOT are dropped.
+ */
+export function searchWords(query: string): string[] {
+  return query
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}'&.]+/gu, ' ')
+    .split(' ')
+    .map((word) => word.replace(/^[.&']+|[.&']+$/g, ''))
+    .filter((word) => word && !['and', 'or', 'not'].includes(word));
+}
+
+async function searchUsda(query: string, dataType: string, pageSize: string): Promise<unknown[]> {
   const params = new URLSearchParams({
     api_key: process.env.USDA_API_KEY || 'DEMO_KEY',
     query,
-    pageSize: USDA_PAGE_SIZE,
-    dataType: DATA_TYPES,
+    pageSize,
+    dataType,
   });
   let lastStatus = 0;
   for (let attempt = 1; attempt <= USDA_ATTEMPTS; attempt++) {
@@ -102,8 +122,12 @@ function tidyBrand(brand: string): string {
   return clean === clean.toLowerCase() ? clean.replace(/\b\w/g, (c) => c.toUpperCase()) : clean;
 }
 
-async function searchOpenFoodFacts(query: string): Promise<OffProduct[]> {
-  const params = new URLSearchParams({ q: query, page_size: OFF_PAGE_SIZE, fields: OFF_FIELDS });
+async function searchOpenFoodFacts(words: string[]): Promise<OffProduct[]> {
+  const params = new URLSearchParams({
+    q: words.join(' OR '),
+    page_size: OFF_PAGE_SIZE,
+    fields: OFF_FIELDS,
+  });
   const response = await fetch(`${OFF_SEARCH_URL}?${params}`, {
     headers: { 'User-Agent': USER_AGENT },
     signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
@@ -148,27 +172,49 @@ export async function handler(
     return reply(200, hit.body, { 'x-cache': 'hit', 'cache-control': 'private, max-age=300' });
   }
 
-  const [usda, off] = await Promise.allSettled([searchUsda(query), searchOpenFoodFacts(query)]);
-  if (usda.status === 'rejected') {
-    console.error('USDA search failed', String(usda.reason));
+  const words = searchWords(query);
+  if (words.length === 0) {
+    return reply(400, { message: 'Search with letters or numbers.' });
   }
-  if (off.status === 'rejected') {
-    console.error('Open Food Facts search failed', String(off.reason));
+  const terms = words.join(' ');
+  const [usda, usdaBrands, off] = await Promise.allSettled([
+    searchUsda(terms, DATA_TYPES, USDA_PAGE_SIZE),
+    // With one word, the normal search already matches brands well.
+    words.length > 1
+      ? searchUsda(`brandOwner:(${terms}) OR brandName:(${terms})`, 'Branded', USDA_BRAND_PAGE_SIZE)
+      : Promise.resolve([]),
+    searchOpenFoodFacts(words),
+  ]);
+  for (const [name, result] of [
+    ['USDA', usda],
+    ['USDA brands', usdaBrands],
+    ['Open Food Facts', off],
+  ] as const) {
+    if (result.status === 'rejected') console.error(`${name} search failed`, String(result.reason));
   }
 
-  if (usda.status === 'rejected' && off.status === 'rejected') {
+  // A one-word search skips the brand search, so it can't count as an answer.
+  const brandsAnswered = words.length > 1 && usdaBrands.status === 'fulfilled';
+  if (usda.status === 'rejected' && !brandsAnswered && off.status === 'rejected') {
     const status = usda.reason instanceof UpstreamError ? usda.reason.status : 0;
     return status === 429
       ? reply(429, { message: 'Too many searches right now. Wait a minute and try again.' })
       : reply(502, { message: 'Food search is unavailable right now. Try again.' });
   }
 
-  const body = JSON.stringify({
-    foods: usda.status === 'fulfilled' ? usda.value : [],
-    products: off.status === 'fulfilled' ? off.value : [],
-  });
+  // The brand search often returns foods the normal one already did.
+  const seen = new Set<unknown>();
+  const foods = [usda, usdaBrands]
+    .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+    .filter((food) => {
+      const id = (food as { fdcId?: unknown }).fdcId;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  const body = JSON.stringify({ foods, products: off.status === 'fulfilled' ? off.value : [] });
   // Only keep complete answers, so a hiccup isn't remembered for an hour.
-  const complete = usda.status === 'fulfilled' && off.status === 'fulfilled';
+  const complete = [usda, usdaBrands, off].every((r) => r.status === 'fulfilled');
   if (complete) {
     cache.set(key, { at: Date.now(), body });
     if (cache.size > CACHE_MAX_ENTRIES) cache.delete(cache.keys().next().value!);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { clearCache, handler, timing } from '../lambda/food-search/index';
+import { clearCache, handler, searchWords, timing } from '../lambda/food-search/index';
 
 const USDA = 'https://api.nal.usda.gov/';
 const OFF = 'https://search.openfoodfacts.org/';
@@ -134,7 +134,7 @@ describe('food search proxy', () => {
   it('answers repeat searches from its cache, ignoring case and spacing', async () => {
     await handler(event('GET', 'Chicken Breast'));
     const again = await handler(event('GET', '  chicken   breast '));
-    assert.equal(calls.length, 2); // one USDA call and one Open Food Facts call
+    assert.equal(calls.length, 3); // USDA, USDA by brand, and Open Food Facts
     assert.equal(again.headers!['x-cache'], 'hit');
   });
 
@@ -149,5 +149,47 @@ describe('food search proxy', () => {
     const res = await handler(event('OPTIONS'));
     assert.equal(res.statusCode, 204);
     assert.match(res.headers!['access-control-allow-headers'] as string, /authorization/);
+  });
+
+  it('also searches USDA by brand for multi-word searches, merging without duplicates', async () => {
+    usdaReplies = [
+      () => Response.json({ foods: [{ fdcId: 1, description: 'Protein shake' }] }),
+      () =>
+        Response.json({
+          foods: [
+            { fdcId: 7, description: 'Clear protein' },
+            { fdcId: 1, description: 'Protein shake' },
+          ],
+        }),
+    ];
+    const body = JSON.parse((await handler(event('GET', 'ryse protein shake'))).body!);
+    const brandCall = calls
+      .map((c) => new URL(c))
+      .find((u) => u.searchParams.get('dataType') === 'Branded');
+    assert.equal(
+      brandCall!.searchParams.get('query'),
+      'brandOwner:(ryse protein shake) OR brandName:(ryse protein shake)',
+    );
+    assert.deepEqual(
+      body.foods.map((f: { fdcId: number }) => f.fdcId),
+      [1, 7],
+    );
+  });
+
+  it('searches Open Food Facts for any of the words', async () => {
+    await handler(event('GET', 'ryse protein'));
+    const offCall = new URL(calls.find((c) => c.startsWith(OFF))!);
+    assert.equal(offCall.searchParams.get('q'), 'ryse OR protein');
+  });
+
+  it('keeps query syntax out of the search', async () => {
+    assert.deepEqual(searchWords('M&M\'s (peanut) brandName:x OR -"oreo"*'), [
+      "m&m's",
+      'peanut',
+      'brandname',
+      'x',
+      'oreo',
+    ]);
+    assert.equal((await handler(event('GET', ' ( ) : '))).statusCode, 400);
   });
 });

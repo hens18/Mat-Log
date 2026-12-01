@@ -7,6 +7,7 @@ import { Card } from '@/components/Card';
 import { colors, fonts, spacing } from '@/constants/theme';
 import { MACRO_COLORS } from '@/features/nutrition/colors';
 import { MealPicker } from '@/features/nutrition/components/MealPicker';
+import { amountLabel } from '@/features/nutrition/foodItem';
 import { NutrientList } from '@/features/nutrition/components/NutrientList';
 import { mealToInputs, mealTotals, parseMealItems } from '@/features/nutrition/library';
 import { useDeleteSavedMeal, useLogFoods, useSavedMeals } from '@/features/nutrition/libraryHooks';
@@ -128,8 +129,7 @@ export default function SavedMealScreen() {
               </Text>
               {item.serving_label ? (
                 <Text style={styles.muted} numberOfLines={1}>
-                  {item.servings === 1 ? '' : `${item.servings} × `}
-                  {item.serving_label}
+                  {amountLabel(item.servings, item.serving_label)}
                 </Text>
               ) : null}
             </View>
