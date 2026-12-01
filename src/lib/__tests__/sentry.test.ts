@@ -13,6 +13,8 @@ describe('error tracking', () => {
 
   it('stays off without a DSN', () => {
     delete process.env.EXPO_PUBLIC_SENTRY_DSN;
+    // Loaded fresh in each test so the DSN read at import time can differ.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const sentry = require('../sentry');
     sentry.initErrorTracking();
     expect(sentry.errorTrackingEnabled).toBe(false);
@@ -21,6 +23,8 @@ describe('error tracking', () => {
 
   it('sends nothing that identifies the person', () => {
     process.env.EXPO_PUBLIC_SENTRY_DSN = 'https://key@o1.ingest.sentry.io/1';
+    // Loaded fresh in each test so the DSN read at import time can differ.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const sentry = require('../sentry');
     sentry.initErrorTracking();
     const options = mockInit.mock.calls[0][0];
