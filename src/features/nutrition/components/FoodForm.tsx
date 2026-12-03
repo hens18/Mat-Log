@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -6,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -18,6 +20,14 @@ import { haptics } from '@/utils/haptics';
 
 import type { FoodInput } from '../api';
 import { MACRO_COLORS } from '../colors';
+import {
+  gramsInLabel,
+  isGramEntry,
+  maxServingsFor,
+  scaleTotals,
+  type EntryTotals,
+} from '../editAmount';
+import { parseQuantity } from '../foodItem';
 import { parseCalories, parseGrams, type FoodTemplate, type MealType } from '../summary';
 import { MealPicker } from './MealPicker';
 
@@ -32,6 +42,20 @@ export type FoodFormValues = {
 
 const gramsText = (value: number | null) => (value == null ? '' : String(value));
 
+/**
+ * For an entry logged from a food database: how much was logged, so the form
+ * can change the amount and rescale calories and macros from it.
+ */
+export type FoodFormAmount = {
+  /** Servings as logged (grams, when the serving is "1 g"). */
+  initial: number;
+  servingLabel: string;
+  /** Totals as logged, for `initial` servings. */
+  totals: EntryTotals;
+  /** Called with each valid new amount, so the screen can rescale other values. */
+  onChange?: (servings: number) => void;
+};
+
 type FoodFormProps = {
   initialValues: FoodFormValues;
   /** YYYY-MM-DD the entry belongs to. */
@@ -41,6 +65,7 @@ type FoodFormProps = {
   submitting: boolean;
   onSubmit: (values: FoodInput) => Promise<void>;
   footer?: React.ReactNode;
+  amount?: FoodFormAmount;
 };
 
 export function FoodForm({
@@ -51,6 +76,7 @@ export function FoodForm({
   submitting,
   onSubmit,
   footer,
+  amount,
 }: FoodFormProps) {
   const [name, setName] = useState(initialValues.name);
   const [calories, setCalories] = useState(initialValues.calories);
@@ -59,6 +85,32 @@ export function FoodForm({
   const [fat, setFat] = useState(initialValues.fat);
   const [meal, setMeal] = useState(initialValues.meal);
   const [error, setError] = useState<string | null>(null);
+  const [amountText, setAmountText] = useState(amount ? String(amount.initial) : '');
+  const inGrams = !!amount && isGramEntry(amount.servingLabel);
+  const maxAmount = amount ? maxServingsFor(amount.servingLabel) : 0;
+  const servingGrams = amount ? gramsInLabel(amount.servingLabel) : null;
+  const amountValue = amount ? parseQuantity(amountText, maxAmount) : null;
+
+  /** Sets the amount and, when it's valid, rescales calories and macros to match. */
+  function applyAmount(text: string) {
+    setAmountText(text);
+    if (!amount) return;
+    const servings = parseQuantity(text, maxAmount);
+    if (servings === null) return;
+    const scaled = scaleTotals(amount.totals, amount.initial, servings);
+    setCalories(String(scaled.calories));
+    setProtein(gramsText(scaled.protein_g));
+    setCarbs(gramsText(scaled.carbs_g));
+    setFat(gramsText(scaled.fat_g));
+    amount.onChange?.(servings);
+  }
+
+  function changeAmountBy(delta: number) {
+    haptics.selection();
+    const step = Math.abs(delta);
+    const next = Math.max(step, Math.round(((amountValue ?? 0) + delta) * 100) / 100);
+    applyAmount(String(Math.min(next, maxAmount)));
+  }
 
   function applyTemplate(food: FoodTemplate) {
     haptics.selection();
@@ -85,6 +137,16 @@ export function FoodForm({
       return;
     }
     const [protein_g, carbs_g, fat_g] = macros as (number | null)[];
+    if (amount && amountValue === null) {
+      setError(
+        Number(amountText.replace(',', '.')) > maxAmount
+          ? "That's more than 5 kg of food. Check the amount."
+          : inGrams
+            ? 'Enter how many grams, like 185.'
+            : 'Enter how many servings, like 1 or 1.5.',
+      );
+      return;
+    }
     setError(null);
     try {
       await onSubmit({
@@ -95,6 +157,7 @@ export function FoodForm({
         protein_g,
         carbs_g,
         fat_g,
+        ...(amount && amountValue !== null ? { servings: amountValue } : {}),
       });
     } catch (e) {
       setError(errorMessage(e));
@@ -148,6 +211,40 @@ export function FoodForm({
           autoFocus={!initialValues.name && recents.length === 0}
         />
 
+        {amount ? (
+          <View style={styles.field}>
+            <Text style={styles.label}>
+              {inGrams ? 'Amount in grams' : `Servings of ${amount.servingLabel}`}
+            </Text>
+            <View style={styles.amountRow}>
+              <AmountButton
+                icon="remove"
+                label={inGrams ? '10 grams less' : 'Fewer servings'}
+                onPress={() => changeAmountBy(inGrams ? -10 : -0.5)}
+              />
+              <TextInput
+                value={amountText}
+                onChangeText={applyAmount}
+                keyboardType="decimal-pad"
+                selectTextOnFocus
+                accessibilityLabel={inGrams ? 'Amount in grams' : 'Number of servings'}
+                style={styles.amountInput}
+              />
+              <AmountButton
+                icon="add"
+                label={inGrams ? '10 grams more' : 'More servings'}
+                onPress={() => changeAmountBy(inGrams ? 10 : 0.5)}
+              />
+            </View>
+            <Text style={styles.hint}>
+              {!inGrams && servingGrams && amountValue !== null
+                ? `About ${Math.round(amountValue * servingGrams)} g. `
+                : ''}
+              Calories and macros update to match.
+            </Text>
+          </View>
+        ) : null}
+
         <TextField
           label="Calories"
           value={calories}
@@ -200,7 +297,59 @@ export function FoodForm({
   );
 }
 
+function AmountButton({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: 'add' | 'remove';
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.amountButton, pressed && styles.chipPressed]}>
+      <Ionicons name={icon} size={22} color={colors.text} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  amountButton: {
+    width: 52,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  amountInput: {
+    flex: 1,
+    height: 52,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.text,
+    fontSize: 24,
+    fontFamily: fonts.display,
+    textAlign: 'center',
+  },
+  hint: {
+    fontSize: 13,
+    fontFamily: fonts.regular,
+    color: colors.textMuted,
+  },
   screen: {
     flex: 1,
     backgroundColor: colors.background,
