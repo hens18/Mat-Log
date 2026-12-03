@@ -8,7 +8,7 @@
     "deploy": "cdk deploy",
     "destroy": "cdk destroy",
     "typecheck": "tsx lib/sql-bundle.ts && tsc --noEmit",
-    "test": "tsx lib/sql-bundle.ts && node --test --import tsx test/stack.test.ts test/pre-signup.test.ts test/food-search.test.ts",
+    "test": "tsx lib/sql-bundle.ts && node --test --import tsx test/stack.test.ts test/pre-signup.test.ts test/post-confirmation.test.ts test/food-search.test.ts",
     "test:integration": "node --test --import tsx test/api.integration.ts test/postgrest-lambda.integration.ts",
     "local": "tsx test/local-stack.ts up .local",
     "postgrest": "tsx lib/postgrest-asset.ts"
@@ -21,6 +21,7 @@
   "devDependencies": {
     "@aws-sdk/client-lambda": "^3.1165.0",
     "@aws-sdk/client-secrets-manager": "^3.1165.0",
+    "@aws-sdk/client-sns": "^3.1184.0",
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
