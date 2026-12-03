@@ -56,7 +56,11 @@ export default function CustomFoodScreen() {
     return (
       <View style={styles.center}>
         <Text style={styles.muted}>This food no longer exists.</Text>
-        <Button title="Back" variant="secondary" onPress={() => router.back()} />
+        <Button
+          title="Back to Fuel"
+          variant="secondary"
+          onPress={() => router.dismissTo('/fuel')}
+        />
       </View>
     );
   }

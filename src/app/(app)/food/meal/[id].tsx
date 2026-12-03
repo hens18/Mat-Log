@@ -23,7 +23,6 @@ import { fromDateKey, toDateKey } from '@/utils/dates';
 import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
-import { goBackOr } from '@/utils/navigation';
 
 /** A saved meal: what's in it, and logging it in one tap. */
 export default function SavedMealScreen() {
@@ -54,7 +53,11 @@ export default function SavedMealScreen() {
     return (
       <View style={styles.center}>
         <Text style={styles.muted}>This meal no longer exists.</Text>
-        <Button title="Back" variant="secondary" onPress={() => router.back()} />
+        <Button
+          title="Back to Fuel"
+          variant="secondary"
+          onPress={() => router.dismissTo('/fuel')}
+        />
       </View>
     );
   }
@@ -83,7 +86,7 @@ export default function SavedMealScreen() {
     try {
       await deleteMeal.mutateAsync(saved.id);
       notifySuccess('Meal deleted');
-      goBackOr('/fuel');
+      router.dismissTo('/fuel');
     } catch (e) {
       notifyError("Couldn't delete meal", errorMessage(e));
     }
