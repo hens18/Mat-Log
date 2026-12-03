@@ -1,12 +1,17 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { colors, fonts, spacing } from '@/constants/theme';
-import { FoodForm, type FoodFormValues } from '@/features/nutrition/components/FoodForm';
+import {
+  FoodForm,
+  type FoodFormAmount,
+  type FoodFormValues,
+} from '@/features/nutrition/components/FoodForm';
 import { NutrientList } from '@/features/nutrition/components/NutrientList';
+import { scaleMicros } from '@/features/nutrition/editAmount';
 import { useDeleteFoodLog, useFoodLog, useUpdateFoodLog } from '@/features/nutrition/hooks';
 import { parseMicros } from '@/features/nutrition/micros';
 import { percentCaption } from '@/features/nutrition/targets';
@@ -40,6 +45,32 @@ export default function EditFoodScreen() {
     [entry],
   );
   const micros = useMemo(() => parseMicros(entry?.micros) ?? {}, [entry]);
+  // The amount being edited, so the micronutrients shown and saved follow it.
+  const [servings, setServings] = useState<number | null>(null);
+  const loggedServings = entry ? Number(entry.servings) : 1;
+  const currentServings = servings ?? loggedServings;
+  const shownMicros = useMemo(
+    () => scaleMicros(micros, loggedServings, currentServings),
+    [micros, loggedServings, currentServings],
+  );
+  // Only foods from a database (or saved ones) know their serving, so only they get an amount.
+  const amount = useMemo<FoodFormAmount | undefined>(
+    () =>
+      entry?.serving_label
+        ? {
+            initial: Number(entry.servings),
+            servingLabel: entry.serving_label,
+            totals: {
+              calories: entry.calories,
+              protein_g: entry.protein_g,
+              carbs_g: entry.carbs_g,
+              fat_g: entry.fat_g,
+            },
+            onChange: setServings,
+          }
+        : undefined,
+    [entry],
+  );
 
   if (isPending) {
     return (
@@ -81,20 +112,30 @@ export default function EditFoodScreen() {
       dateKey={entry.logged_on}
       submitLabel="Save changes"
       submitting={updateFood.isPending}
+      amount={amount}
       onSubmit={async (changes) => {
-        await updateFood.mutateAsync({ id: entry.id, changes });
+        const amountChanged =
+          changes.servings != null && Number(changes.servings) !== loggedServings;
+        await updateFood.mutateAsync({
+          id: entry.id,
+          changes: amountChanged
+            ? { ...changes, micros: scaleMicros(micros, loggedServings, Number(changes.servings)) }
+            : changes,
+        });
         notifySuccess('Entry updated');
         router.back();
       }}
       footer={
         <>
-          {Object.keys(micros).length > 0 ? (
+          {Object.keys(shownMicros).length > 0 ? (
             <Card style={styles.microCard}>
               <View style={styles.microHeader}>
                 <Text style={styles.microTitle}>Micronutrients</Text>
-                <Text style={styles.microCaption}>{`As logged · ${percentCaption(targets)}`}</Text>
+                <Text style={styles.microCaption}>
+                  {`${currentServings === loggedServings ? 'As logged' : 'For this amount'} · ${percentCaption(targets)}`}
+                </Text>
               </View>
-              <NutrientList micros={micros} />
+              <NutrientList micros={shownMicros} />
             </Card>
           ) : null}
           <Button
