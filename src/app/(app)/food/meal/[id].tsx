@@ -23,6 +23,7 @@ import { fromDateKey, toDateKey } from '@/utils/dates';
 import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
+import { goBackOr } from '@/utils/navigation';
 
 /** A saved meal: what's in it, and logging it in one tap. */
 export default function SavedMealScreen() {
@@ -82,7 +83,7 @@ export default function SavedMealScreen() {
     try {
       await deleteMeal.mutateAsync(saved.id);
       notifySuccess('Meal deleted');
-      router.back();
+      goBackOr('/fuel');
     } catch (e) {
       notifyError("Couldn't delete meal", errorMessage(e));
     }

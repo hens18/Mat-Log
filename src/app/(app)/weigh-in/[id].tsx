@@ -11,6 +11,7 @@ import { confirm } from '@/utils/confirm';
 import { errorMessage, formatWeight } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
+import { goBackOr } from '@/utils/navigation';
 
 export default function EditWeighInScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -61,7 +62,7 @@ export default function EditWeighInScreen() {
     try {
       await deleteWeighIn.mutateAsync(weighIn.id);
       notifySuccess('Weigh-in deleted');
-      router.back();
+      goBackOr('/');
     } catch (e) {
       notifyError("Couldn't delete weigh-in", errorMessage(e));
     }

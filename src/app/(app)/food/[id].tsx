@@ -20,6 +20,7 @@ import { confirm } from '@/utils/confirm';
 import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
+import { goBackOr } from '@/utils/navigation';
 
 const gramsText = (value: number | null) => (value == null ? '' : String(value));
 
@@ -100,7 +101,7 @@ export default function EditFoodScreen() {
     try {
       await deleteFood.mutateAsync(entry.id);
       notifySuccess('Entry deleted');
-      router.back();
+      goBackOr('/fuel');
     } catch (e) {
       notifyError("Couldn't delete entry", errorMessage(e));
     }

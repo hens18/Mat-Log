@@ -19,6 +19,7 @@ import { fromDateKey } from '@/utils/dates';
 import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
+import { goBackOr } from '@/utils/navigation';
 
 export default function EditCompetitionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -67,7 +68,7 @@ export default function EditCompetitionScreen() {
     try {
       await remove.mutateAsync(competition.id);
       notifySuccess('Competition deleted');
-      router.back();
+      goBackOr('/competitions');
     } catch (e) {
       notifyError("Couldn't delete competition", errorMessage(e));
     }

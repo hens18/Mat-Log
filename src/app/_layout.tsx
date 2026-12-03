@@ -19,6 +19,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Toaster } from 'sonner-native';
 
 import { Button } from '@/components/Button';
+import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { SetupRequired } from '@/components/SetupRequired';
 import { colors, fonts, radius } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
@@ -88,6 +89,7 @@ function RootLayout() {
           descriptionStyle: styles.toastDescription,
         }}
       />
+      <ConfirmDialogHost />
       <StatusBar style="light" />
     </GestureHandlerRootView>
   );

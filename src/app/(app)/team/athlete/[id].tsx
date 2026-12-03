@@ -22,6 +22,7 @@ import {
 } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
+import { goBackOr } from '@/utils/navigation';
 
 const RANGES = [
   { value: 'day', label: 'Last 7 days' },
@@ -92,7 +93,7 @@ export default function AthleteScreen() {
     try {
       await remove.mutateAsync({ teamId: roster.teamId!, userId: id });
       notifySuccess(`Removed ${row!.name}`);
-      router.back();
+      goBackOr('/team');
     } catch (e) {
       notifyError("Couldn't remove wrestler", errorMessage(e));
     }
