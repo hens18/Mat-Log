@@ -17,11 +17,20 @@ export const CREATE_WEIGH_IN_KEY = ['weigh-ins', 'create'] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * How long fetched data counts as fresh. Within this window, opening a screen
+ * or returning to the app shows the cached copy instead of calling the API
+ * again, which cuts API calls (and cost). Your own changes still show at once,
+ * because every save invalidates the data it affects, and pull to refresh
+ * always fetches.
+ */
+export const STALE_TIME_MS = 2 * 60 * 1000;
+
 export function createQueryClient(): QueryClient {
   const queryClient = new QueryClient({
     defaultOptions: {
       // Keep cached data at least as long as the persisted copy is valid.
-      queries: { gcTime: DAY_MS * 7 },
+      queries: { gcTime: DAY_MS * 7, staleTime: STALE_TIME_MS },
     },
   });
   // Queued mutations are saved without their functions, so the function has to

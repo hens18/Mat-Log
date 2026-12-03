@@ -75,7 +75,8 @@ export function useAthleteData(athleteId: string) {
   });
 }
 
-function useInvalidateTeams() {
+/** Refetches every team query, rosters included (pull to refresh, and after changes). */
+export function useInvalidateTeams() {
   const queryClient = useQueryClient();
   return () => queryClient.invalidateQueries({ queryKey: ['teams'] });
 }
