@@ -53,7 +53,11 @@ export default function SavedMealScreen() {
     return (
       <View style={styles.center}>
         <Text style={styles.muted}>This meal no longer exists.</Text>
-        <Button title="Back" variant="secondary" onPress={() => router.back()} />
+        <Button
+          title="Back to Fuel"
+          variant="secondary"
+          onPress={() => router.dismissTo('/fuel')}
+        />
       </View>
     );
   }
@@ -82,7 +86,7 @@ export default function SavedMealScreen() {
     try {
       await deleteMeal.mutateAsync(saved.id);
       notifySuccess('Meal deleted');
-      router.back();
+      router.dismissTo('/fuel');
     } catch (e) {
       notifyError("Couldn't delete meal", errorMessage(e));
     }

@@ -35,6 +35,7 @@ import { confirm } from '@/utils/confirm';
 import { errorMessage } from '@/utils/format';
 import { haptics } from '@/utils/haptics';
 import { notifyError, notifySuccess } from '@/utils/notify';
+import { goBackOr } from '@/utils/navigation';
 
 type Params = { id?: string; meal?: string; date?: string };
 
@@ -55,7 +56,11 @@ export default function CustomFoodScreen() {
     return (
       <View style={styles.center}>
         <Text style={styles.muted}>This food no longer exists.</Text>
-        <Button title="Back" variant="secondary" onPress={() => router.back()} />
+        <Button
+          title="Back to Fuel"
+          variant="secondary"
+          onPress={() => router.dismissTo('/fuel')}
+        />
       </View>
     );
   }
@@ -164,7 +169,7 @@ function CustomFoodForm({ existing, params }: { existing?: CustomFood; params: P
     try {
       await deleteFood.mutateAsync(existing.id);
       notifySuccess('Food deleted');
-      router.back();
+      goBackOr('/fuel');
     } catch (e) {
       notifyError("Couldn't delete food", errorMessage(e));
     }
