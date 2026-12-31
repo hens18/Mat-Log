@@ -15,6 +15,9 @@
 
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 
+// Shared with the app, which ranks results with the same wording.
+import { withSynonyms } from '../../../src/features/nutrition/searchSynonyms';
+
 const USDA_SEARCH_URL = 'https://api.nal.usda.gov/fdc/v1/foods/search';
 const OFF_SEARCH_URL = 'https://search.openfoodfacts.org/search';
 const OFF_FIELDS = 'code,product_name,generic_name,brands,serving_size,serving_quantity,nutriments';
@@ -172,7 +175,8 @@ export async function handler(
     return reply(200, hit.body, { 'x-cache': 'hit', 'cache-control': 'private, max-age=300' });
   }
 
-  const words = searchWords(query);
+  // Search in label wording: "cheese sticks" -> "string cheese".
+  const words = searchWords(withSynonyms(query));
   if (words.length === 0) {
     return reply(400, { message: 'Search with letters or numbers.' });
   }

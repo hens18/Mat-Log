@@ -1,5 +1,7 @@
 import { microsFromOpenFoodFacts, microsFromUsda, scaleMicros, type Micros } from './micros';
 
+import { withSynonyms } from './searchSynonyms';
+
 // A food picked from a database (USDA FoodData Central or Open Food Facts) or
 // from the user's own foods, normalized to one shape. Nutrition is stored per 100 g so any serving can
 // be computed from it.
@@ -258,7 +260,9 @@ export function matchesBrand(item: FoodItem, query: string): boolean {
  * for "banana" should start with bananas, not banana-flavored products), and
  * the databases' own order breaks any remaining ties.
  */
-export function rankResults(items: FoodItem[], query: string): FoodItem[] {
+export function rankResults(items: FoodItem[], typed: string): FoodItem[] {
+  // Rank by the label wording the search used ("cheese sticks" -> "string cheese").
+  const query = withSynonyms(typed);
   return items
     .map((item, index) => ({
       item,

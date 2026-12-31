@@ -176,6 +176,15 @@ describe('food search proxy', () => {
     );
   });
 
+  it('searches in label wording, so "cheese sticks" finds string cheese', async () => {
+    const response = await handler(event('GET', 'Happy Farms cheese sticks'));
+    assert.equal(response.statusCode, 200);
+    const queries = calls.map((url) => new URL(url).searchParams);
+    assert.ok(queries.some((q) => q.get('query') === 'happy farms string cheese'));
+    assert.ok(queries.some((q) => q.get('q') === 'happy OR farms OR string OR cheese'));
+    assert.ok(calls.every((url) => !url.includes('sticks')));
+  });
+
   it('searches Open Food Facts for any of the words', async () => {
     await handler(event('GET', 'ryse protein'));
     const offCall = new URL(calls.find((c) => c.startsWith(OFF))!);

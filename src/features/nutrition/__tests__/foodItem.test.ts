@@ -133,6 +133,15 @@ describe('rankResults', () => {
     food('5', 'Fairlife Yogurt, Ultra-Filtered, Peach', 'fairlife'),
   ];
 
+  it('ranks by label wording, so "cheese sticks" finds string cheese first', () => {
+    const aldi = [
+      food('1', 'Cream cheese', 'Happy farms'),
+      food('2', 'Mozzarella String Cheese', 'Happy Farms'),
+      food('3', 'Cheddar cheese sticks', 'Crystal Farms'),
+    ];
+    expect(rankResults(aldi, 'happy farms cheese sticks')[0].sourceId).toBe('2');
+  });
+
   it('keeps the brand on top once the last word is fully typed', () => {
     // Then other Fairlife products, since the brand was typed, then generic milks.
     expect(rankResults(results, 'fairlife milk').map((i) => i.sourceId)).toEqual([
