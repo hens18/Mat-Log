@@ -242,6 +242,19 @@ describe('MatLogStack', () => {
     });
   });
 
+  it('emails the owner on each new sign-up, only when an alert email is set', () => {
+    template.hasResourceProperties('AWS::Cognito::UserPool', {
+      LambdaConfig: Match.objectLike({ PostConfirmation: Match.anyValue() }),
+    });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: { TOPIC_ARN: { Ref: Match.stringLikeRegexp('^AlertTopic') } } },
+    });
+    const quiet = synth();
+    const pool = Object.values(quiet.findResources('AWS::Cognito::UserPool'))[0];
+    assert.ok(!JSON.stringify(pool).includes('PostConfirmation'));
+    quiet.resourceCountIs('AWS::SNS::Topic', 0);
+  });
+
   it('serves food search to signed-in users only, keeping the USDA key on the server', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Environment: { Variables: { USDA_API_KEY: 'test-usda-key' } },

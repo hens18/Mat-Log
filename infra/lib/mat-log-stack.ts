@@ -283,6 +283,28 @@ export class MatLogStack extends Stack {
       logGroup: logGroup('PreSignUpLogs'),
     });
 
+    // Alarms, the budget and new sign-ups email this address (see props.alertEmail).
+    const alertTopic = props.alertEmail
+      ? new sns.Topic(this, 'AlertTopic', { displayName: 'Mat Log alerts' })
+      : undefined;
+    if (alertTopic && props.alertEmail) {
+      alertTopic.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
+    }
+
+    // Emails the owner when someone finishes signing up (see lambda/post-confirmation).
+    let postConfirmationFn: lambda.IFunction | undefined;
+    if (alertTopic) {
+      const fn = new nodejs.NodejsFunction(this, 'PostConfirmationFunction', {
+        entry: join(lambdaDir, 'post-confirmation', 'index.ts'),
+        runtime: lambda.Runtime.NODEJS_22_X,
+        architecture: lambda.Architecture.ARM_64,
+        logGroup: logGroup('PostConfirmationLogs'),
+        environment: { TOPIC_ARN: alertTopic.topicArn },
+      });
+      alertTopic.grantPublish(fn);
+      postConfirmationFn = fn;
+    }
+
     const userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: 'mat-log-users',
       selfSignUpEnabled: true,
@@ -302,7 +324,11 @@ export class MatLogStack extends Stack {
       // The app sends Cognito's standard birthdate attribute at sign-up. Don't list it
       // under standardAttributes: changing that schema would replace the pool and
       // delete every account.
-      lambdaTriggers: { preTokenGeneration: preTokenFn, preSignUp: preSignUpFn },
+      lambdaTriggers: {
+        preTokenGeneration: preTokenFn,
+        preSignUp: preSignUpFn,
+        postConfirmation: postConfirmationFn,
+      },
       userVerification: {
         emailSubject: 'Your Mat Log code',
         emailBody: 'Your Mat Log confirmation code is {####}',
@@ -545,9 +571,7 @@ export class MatLogStack extends Stack {
           }),
       ),
     ];
-    if (props.alertEmail) {
-      const alertTopic = new sns.Topic(this, 'AlertTopic', { displayName: 'Mat Log alerts' });
-      alertTopic.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
+    if (alertTopic) {
       for (const alarm of alarms) {
         alarm.addAlarmAction(new cwActions.SnsAction(alertTopic));
         alarm.addOkAction(new cwActions.SnsAction(alertTopic));

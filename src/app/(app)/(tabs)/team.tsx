@@ -22,6 +22,7 @@ import type { Membership, Team } from '@/features/team/api';
 import { RosterRowView } from '@/features/team/components/RosterRowView';
 import {
   useCoachedTeams,
+  useInvalidateTeams,
   useLeaveTeam,
   useMyTeams,
   useRegenerateJoinCode,
@@ -49,6 +50,7 @@ const SORTS = [
 export default function TeamScreen() {
   const coached = useCoachedTeams();
   const memberships = useMyTeams();
+  const refreshTeams = useInvalidateTeams();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const teams = coached.data ?? [];
   const team = teams.find((t) => t.id === selectedId) ?? teams[0];
@@ -79,10 +81,8 @@ export default function TeamScreen() {
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => {
-                coached.refetch();
-                memberships.refetch();
-              }}
+              // Refetches the roster too, so a coach sees wrestlers' latest data.
+              onRefresh={() => void refreshTeams()}
               tintColor={colors.text}
             />
           }>

@@ -8,6 +8,7 @@ import { createClient } from '@supabase/supabase-js';
 import { env, isBackendConfigured } from '@/lib/env';
 import type { Database } from '@/types/database';
 
+import { fetchWithTimeout } from './fetchWithTimeout';
 import { getIdToken } from './session';
 
 // When .env is missing the root layout shows a setup screen and never calls
@@ -16,4 +17,6 @@ const url = isBackendConfigured ? env.apiUrl : 'http://localhost:3000';
 
 export const db = createClient<Database>(url, 'not-used-with-cognito', {
   accessToken: getIdToken,
+  // Saves and loads give up after 10 seconds with a clear message instead of spinning.
+  global: { fetch: (input, init) => fetchWithTimeout(input, init) },
 });
